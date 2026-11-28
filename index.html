@@ -166,7 +166,7 @@
 .unica-mensagem { margin: 0; padding: 9px 12px; border: 1px dashed var(--laranja); border-radius: 6px; color: var(--claro); font-weight: 700; }
 .reel-janela { max-width: 560px; margin: 4px auto 16px; height: 64px; overflow: hidden; border: 1px solid var(--laranja); border-radius: 8px; background: #241005; display: flex; align-items: center; justify-content: center; }
 .reel { padding: 0 12px; font-size: 1.2rem; font-weight: 700; color: var(--claro); text-align: center; }
-.reel.spin { animation: girar .12s linear infinite; }
+.reel.spin { animation: girar var(--giro, .12s) linear infinite; }
 @keyframes girar { 0%,100% { transform: translateY(-9px); filter: blur(1px); opacity: .65; } 50% { transform: translateY(9px); filter: blur(0); opacity: 1; } }
 button.acao { padding: 9px 14px; border: 1px solid var(--laranja); border-radius: 6px; background: transparent; color: var(--laranja); font: 700 .85rem system-ui, sans-serif; cursor: pointer; }
 button.acao:hover { background: var(--laranja); color: #111; }
@@ -536,7 +536,11 @@ const IDIOMAS = {"pt":{"titulo":"Sorteador de Receitas - Satisfactory","h1":"Sor
     }
     renderResultado(r);
     $("cardResultado").hidden = false;
-    $("reelWrap").hidden = true;
+    const reel = $("reel");
+    reel.classList.remove("spin");
+    reel.style.removeProperty("--giro");
+    reel.textContent = nomeReceita(r);
+    $("reelWrap").hidden = false;
     if (registrar) {
       const card = $("cardResultado");
       card.classList.remove("revelado");
@@ -558,13 +562,13 @@ const IDIOMAS = {"pt":{"titulo":"Sorteador de Receitas - Satisfactory","h1":"Sor
       if (audio.state === "suspended") audio.resume();
     } catch (e) { audio = null; }
   }
-  function somTick(quando, volume) {
+  function somTick(quando, volume, tom) {
     if (!audio) return;
     const osc = audio.createOscillator();
     const ganho = audio.createGain();
     osc.type = "triangle";
-    osc.frequency.setValueAtTime(760, quando);
-    osc.frequency.exponentialRampToValueAtTime(380, quando + 0.035);
+    osc.frequency.setValueAtTime(tom, quando);
+    osc.frequency.exponentialRampToValueAtTime(tom * 0.5, quando + 0.035);
     ganho.gain.setValueAtTime(0.0001, quando);
     ganho.gain.exponentialRampToValueAtTime(volume, quando + 0.004);
     ganho.gain.exponentialRampToValueAtTime(0.0001, quando + 0.05);
@@ -572,11 +576,25 @@ const IDIOMAS = {"pt":{"titulo":"Sorteador de Receitas - Satisfactory","h1":"Sor
     osc.start(quando);
     osc.stop(quando + 0.055);
   }
-  function somFim() {
+  function somNota(frequencia, quando, volume, duracao) {
+    if (!audio) return;
+    const osc = audio.createOscillator();
+    const ganho = audio.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(frequencia, quando);
+    ganho.gain.setValueAtTime(0.0001, quando);
+    ganho.gain.exponentialRampToValueAtTime(volume, quando + 0.01);
+    ganho.gain.exponentialRampToValueAtTime(0.0001, quando + duracao);
+    osc.connect(ganho).connect(audio.destination);
+    osc.start(quando);
+    osc.stop(quando + duracao + 0.02);
+  }
+  function somFinal() {
     if (!audio) return;
     const agora = audio.currentTime;
-    somTick(agora, 0.045);
-    somTick(agora + 0.12, 0.03);
+    somNota(523.25, agora, 0.035, 0.13);
+    somNota(659.25, agora + 0.11, 0.032, 0.13);
+    somNota(783.99, agora + 0.22, 0.03, 0.22);
   }
 
   function sortear() {
@@ -593,20 +611,30 @@ const IDIOMAS = {"pt":{"titulo":"Sorteador de Receitas - Satisfactory","h1":"Sor
     const reel = $("reel");
     reel.classList.add("spin");
     $("reelWrap").hidden = false;
+    const DURACAO = 4000;
+    const inicio = performance.now();
+    let timer = null;
     let i = 0;
-    const timer = setInterval(() => {
+    function passo() {
+      const decorrido = performance.now() - inicio;
+      const progresso = Math.min(1, decorrido / DURACAO);
+      if (decorrido >= DURACAO - 220) return;
       reel.textContent = nomes[i % nomes.length];
-      if (audio) somTick(audio.currentTime, 0.022);
+      if (audio) somTick(audio.currentTime, 0.024 - progresso * 0.01, 780 - progresso * 300);
       i++;
-    }, 70);
+      const atraso = 45 + Math.pow(progresso, 1.7) * 210;
+      reel.style.setProperty("--giro", (atraso / 1000) + "s");
+      timer = setTimeout(passo, atraso);
+    }
+    passo();
     setTimeout(() => {
-      clearInterval(timer);
+      if (timer) clearTimeout(timer);
       reel.classList.remove("spin");
-      somFim();
+      somFinal();
       girando = false;
       $("sortear").disabled = false;
       mostrarReceita(alvo, true);
-    }, 2000);
+    }, DURACAO);
   }
 
   function linkAtual() {
